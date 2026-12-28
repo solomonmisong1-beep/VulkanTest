@@ -1,1 +1,44 @@
 
+name: Build APK
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project
+        run: |
+          unzip -o VulkanTest_fixed.zip
+          ROOT="$(find . -type f -path '*/app/build.gradle' -print -quit | sed 's#/app/build.gradle##')"
+          test -n "$ROOT"
+          echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses >/dev/null
+          "$SDK" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+      - name: Compile shaders
+        run: |
+          cd "$PROJECT_ROOT"
+          mkdir -p app/src/main/assets
+          glslangValidator -V --target-env vulkan1.0 app/src/main/shaders/cube.vert -o app/src/main/assets/cube.vert.spv
+          glslangValidator -V --target-env vulkan1.0 app/src/main/shaders/cube.frag -o app/src/main/assets/cube.frag.spv
+      - name: Build APK
+        run: |
+          cd "$PROJECT_ROOT"
+          gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VulkanTest-debug-apk
+          path: ${{ env.PROJECT_ROOT }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

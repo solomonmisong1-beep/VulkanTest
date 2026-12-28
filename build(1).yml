@@ -1,0 +1,70 @@
+name: Build APK
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project ZIP
+        run: |
+          if [ -f VulkanTest.zip ]; then
+            unzip -o VulkanTest.zip
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Install shader compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          glslangValidator --version
+
+      - name: Compile GLSL shaders to SPIR-V assets
+        run: |
+          mkdir -p app/src/main/assets
+          glslangValidator -V --target-env vulkan1.0 \
+            app/src/main/shaders/cube.vert \
+            -o app/src/main/assets/cube.vert.spv
+          glslangValidator -V --target-env vulkan1.0 \
+            app/src/main/shaders/cube.frag \
+            -o app/src/main/assets/cube.frag.spv
+          test -s app/src/main/assets/cube.vert.spv
+          test -s app/src/main/assets/cube.frag.spv
+
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null
+          "$SDK" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Verify APK and required contents
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+          unzip -l "$APK" > apk-list.txt
+          for f in \
+            lib/arm64-v8a/libvktest.so \
+            lib/armeabi-v7a/libvktest.so \
+            assets/cube.vert.spv \
+            assets/cube.frag.spv; do
+            grep -Fq "$f" apk-list.txt || { echo "Missing APK entry: $f"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VulkanTest-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

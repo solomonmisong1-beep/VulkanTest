@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>AK-47: Mini War</title>
+<style>
+*{box-sizing:border-box;touch-action:none}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font-family:Arial,sans-serif}
+#game{display:block;width:100vw;height:100vh;background:#000}
+#menu{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:5}
+.logo{font-size:clamp(30px,8vw,64px);font-weight:900;letter-spacing:5px;margin-bottom:10px}
+.sub{color:#777;letter-spacing:4px;font-size:12px;margin-bottom:48px}
+#play{background:#fff;color:#000;border:0;padding:16px 70px;font-size:20px;font-weight:900;letter-spacing:4px;border-radius:2px}
+.hint{position:absolute;bottom:22px;color:#555;font-size:11px;letter-spacing:2px}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+#top{position:absolute;top:14px;left:14px;font-size:12px;text-shadow:0 2px 4px #000}
+#ammo{position:absolute;right:16px;top:14px;font-weight:bold;font-size:18px;text-shadow:0 2px 4px #000}
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:24px;color:#fff;text-shadow:0 0 4px #000}
+#walk{position:absolute;left:22px;bottom:24px;width:124px;height:124px;border:2px solid #ffffff66;border-radius:50%;background:#ffffff12;pointer-events:auto}
+#knob{position:absolute;left:50%;top:50%;width:48px;height:48px;transform:translate(-50%,-50%);border-radius:50%;background:#ffffff88;border:2px solid #fff}
+#fire{pointer-events:auto;position:absolute;right:24px;bottom:36px;width:88px;height:88px;border-radius:50%;border:2px solid #fff;background:#b51e1eaa;color:white;font-weight:900;font-size:14px}
+#reload{pointer-events:auto;position:absolute;right:34px;bottom:136px;border:1px solid #fff;background:#111a;color:#fff;padding:9px 14px;border-radius:5px}
+#toast{position:absolute;left:50%;top:18%;transform:translateX(-50%);font-size:12px;color:#fff;text-shadow:0 2px 4px #000}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="menu"><div class="logo">AK-47</div><div class="sub">MINI WAR</div><button id="play">PLAY</button><div class="hint">30 × 30 TRAINING ZONE</div></div>
+<div id="hud"><div id="top">TRAINING ZONE · 30×30</div><div id="ammo">30 / 90</div><div id="cross">+</div><div id="walk"><div id="knob"></div></div><button id="fire">FIRE</button><button id="reload">RELOAD</button><div id="toast"></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const menu=document.getElementById('menu'),hud=document.getElementById('hud'),play=document.getElementById('play');
+let W=0,H=0,playing=false,ammo=30,reserve=90,last=0,flash=0,recoil=0,toastTimer=0;
+function resize(){W=canvas.width=innerWidth*devicePixelRatio;H=canvas.height=innerHeight*devicePixelRatio;canvas.style.width=innerWidth+'px';canvas.style.height=innerHeight+'px';}
+addEventListener('resize',resize);resize();
+const map=Array.from({length:30},()=>Array(30).fill(0));
+for(let i=0;i<30;i++){map[0][i]=map[29][i]=1;map[i][0]=map[i][29]=1;}
+const houses=[[5,5,3,3],[13,4,4,3],[22,5,3,4],[4,14,4,3],[12,13,3,4],[21,15,4,3],[6,23,4,3],[16,22,3,4],[24,24,3,3],[17,7,2,2]];
+for(const [x,y,w,h] of houses)for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)map[yy][xx]=2;
+let px=10.5,py=10.5,angle=0;
+function wallAt(x,y){let ix=Math.floor(x),iy=Math.floor(y);return ix<0||iy<0||ix>=30||iy>=30?1:map[iy][ix];}
+function cast(a){let d=0;while(d<24){d+=.025;let x=px+Math.cos(a)*d,y=py+Math.sin(a)*d,t=wallAt(x,y);if(t)return {d,x,y,t};}return {d:24,x:0,y:0,t:0};}
+function drawWorld(){
+ const horizon=H*.48;
+ let sky=ctx.createLinearGradient(0,0,0,horizon);sky.addColorStop(0,'#101820');sky.addColorStop(1,'#39443e');ctx.fillStyle=sky;ctx.fillRect(0,0,W,horizon);
+ let floor=ctx.createLinearGradient(0,horizon,0,H);floor.addColorStop(0,'#45483d');floor.addColorStop(1,'#171a16');ctx.fillStyle=floor;ctx.fillRect(0,horizon,W,H-horizon);
+ const cols=Math.min(1200,Math.floor(W/1.2)),fov=Math.PI/2.8;
+ for(let i=0;i<cols;i++){let a=angle+(i/cols-.5)*fov,r=cast(a),d=r.d*Math.cos(a-angle);
+ let wh=Math.min(H*1.5,H*.9/(d+.12)),y=horizon-wh/2;
+ let shade=Math.max(35,180-d*9);let base=r.t===2?[shade*.72,shade*.68,shade*.56]:[shade*.55,shade*.62,shade*.58];
+ ctx.fillStyle=`rgb(${base[0]|0},${base[1]|0},${base[2]|0})`;ctx.fillRect(i*W/cols,y,W/cols+1,wh);
+ if(r.t===2&&wh>55&&i%Math.max(1,Math.floor(cols/90))===0){ctx.fillStyle='#222b2a';ctx.fillRect(i*W/cols,y+wh*.32,W/cols+1,wh*.16);}
+ ctx.fillStyle='rgba(0,0,0,.13)';ctx.fillRect(i*W/cols,y,W/cols+1,wh);
+ }
+ drawGun();
+ let vg=ctx.createRadialGradient(W/2,H*.5,H*.1,W/2,H*.5,H*.8);vg.addColorStop(0,'transparent');vg.addColorStop(1,'#0009');ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+}
+function drawGun(){
+ let cx=W/2,base=H;
+ ctx.save();ctx.translate(cx,base);ctx.rotate(recoil*.035);
+ ctx.fillStyle='#252b2a';ctx.beginPath();ctx.moveTo(-W*.23,0);ctx.lineTo(-W*.12,-H*.16);ctx.lineTo(-W*.06,-H*.12);ctx.lineTo(-W*.09,0);ctx.fill();
+ ctx.beginPath();ctx.moveTo(W*.23,0);ctx.lineTo(W*.12,-H*.16);ctx.lineTo(W*.06,-H*.12);ctx.lineTo(W*.09,0);ctx.fill();
+ ctx.fillStyle='#171a18';ctx.fillRect(-W*.12,-H*.19,W*.24,H*.055);
+ ctx.fillStyle='#353a31';ctx.fillRect(-W*.085,-H*.205,W*.17,H*.026);
+ ctx.fillStyle='#0d100f';ctx.fillRect(-W*.025,-H*.32,W*.05,H*.14);
+ ctx.fillStyle='#292c26';ctx.fillRect(-W*.018,-H*.39,W*.036,H*.12);
+ ctx.fillStyle='#080a09';ctx.fillRect(-W*.012,-H*.46,W*.024,H*.11);
+ ctx.fillStyle='#47483d';ctx.fillRect(-W*.009,-H*.46,W*.018,H*.09);
+ ctx.fillStyle='#161a16';ctx.fillRect(-W*.14,-H*.18,W*.055,H*.04);
+ ctx.fillStyle='#3a3d34';ctx.fillRect(W*.085,-H*.18,W*.06,H*.04);
+ ctx.restore();
+ if(flash>0){ctx.fillStyle=`rgba(255,210,100,${flash})`;ctx.beginPath();ctx.moveTo(W/2,H*.51);ctx.lineTo(W/2-W*.035,H*.43);ctx.lineTo(W/2,H*.39);ctx.lineTo(W/2+W*.035,H*.43);ctx.fill();}
+}
+let moveX=0,moveY=0;
+function frame(ts){if(!playing)return;let dt=Math.min(.04,(ts-last)/1000||0);last=ts;
+ if(moveY||moveX){let speed=3.2*dt;let nx=px+(-Math.sin(angle)*moveY+Math.cos(angle)*moveX)*speed,ny=py+(Math.cos(angle)*moveY+Math.sin(angle)*moveX)*speed;if(!wallAt(nx,py))px=nx;if(!wallAt(px,ny))py=ny;}
+ recoil=Math.max(0,recoil-dt*5);flash=Math.max(0,flash-dt*5);drawWorld();requestAnimationFrame(frame);}
+play.onclick=()=>{menu.style.display='none';hud.style.display='block';playing=true;last=performance.now();requestAnimationFrame(frame);};
+function shoot(){if(!playing)return;if(ammo<=0){say('OUT OF AMMO');return;}ammo--;document.getElementById('ammo').textContent=ammo+' / '+reserve;recoil=1;flash=1;
+ let hit=cast(angle);if(hit.d<7){ctx.fillStyle='#e8c77a';ctx.beginPath();ctx.arc(W/2,H*.48,4+Math.random()*5,0,Math.PI*2);ctx.fill();}
+}
+function say(t){let el=document.getElementById('toast');el.textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.textContent='',1000);}
+document.getElementById('fire').addEventListener('pointerdown',e=>{e.preventDefault();shoot();});
+document.getElementById('reload').onclick=()=>{let n=Math.min(30-ammo,reserve);ammo+=n;reserve-=n;document.getElementById('ammo').textContent=ammo+' / '+reserve;say('RELOADED');};
+const pad=document.getElementById('walk'),knob=document.getElementById('knob');let active=false;
+function padMove(e){let r=pad.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),max=38;if(len>max){dx*=max/len;dy*=max/len;}knob.style.left=`calc(50% + ${dx}px)`;knob.style.top=`calc(50% + ${dy}px)`;moveY=-dy/max;moveX=dx/max;}
+pad.addEventListener('pointerdown',e=>{active=true;pad.setPointerCapture(e.pointerId);padMove(e);});
+pad.addEventListener('pointermove',e=>{if(active)padMove(e);});
+function padEnd(){active=false;moveX=moveY=0;knob.style.left='50%';knob.style.top='50%';}
+pad.addEventListener('pointerup',padEnd);pad.addEventListener('pointercancel',padEnd);
+let lookId=null,lastX=0;
+canvas.addEventListener('pointerdown',e=>{if(!playing||e.clientX<innerWidth*.35)return;lookId=e.pointerId;lastX=e.clientX;canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointermove',e=>{if(lookId===e.pointerId){angle+=(e.clientX-lastX)*.006;lastX=e.clientX;}});
+canvas.addEventListener('pointerup',()=>lookId=null);canvas.addEventListener('pointercancel',()=>lookId=null);
+addEventListener('keydown',e=>{if(e.key==='w')moveY=1;if(e.key==='s')moveY=-1;if(e.key==='a')moveX=-1;if(e.key==='d')moveX=1;if(e.key===' ')shoot();});
+addEventListener('keyup',e=>{if(['w','s'].includes(e.key))moveY=0;if(['a','d'].includes(e.key))moveX=0;});
+})();
+</script>
+</body>
+</html>
